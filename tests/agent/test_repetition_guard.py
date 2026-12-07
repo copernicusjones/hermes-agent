@@ -81,6 +81,12 @@ class TestRepetitionGuard:
         assert watch.feed(phrase * 3) is False
         assert watch.feed(phrase * 3) is True
 
+    def test_tool_call_narration_waits_for_call_and_remembers_detection(self):
+        watch = RunawayStreamWatch(min_chars=400)
+        phrase = "The parse keeps failing at the same column. Let me try a very short message.\n"
+        assert watch.feed_tool_call_narration(phrase * 6, False) is False
+        assert watch.feed_tool_call_narration("{}", True) is True
+
     def test_repeat_not_dominant_not_flagged(self):
         # A repeated sentence scattered through a long unique text: repeated
         # windows exist but cover far less than half of the fragment.

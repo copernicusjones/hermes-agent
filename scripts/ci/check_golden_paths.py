@@ -162,7 +162,7 @@ def validate_registry(registry: Any, root: Path = REPO_ROOT) -> list[str]:
 
 def load_registry(path: Path) -> dict[str, Any]:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RegistryError(f"cannot read registry {path}: {exc}") from exc
 

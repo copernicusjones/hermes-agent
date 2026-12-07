@@ -2980,22 +2980,13 @@ class _StreamingCall(StreamingWaitMonitor):
         self._writer_token = self._attempt_request_client = self._attempt_stream_response = None
         from agent.chat_completion_helpers_relay import RelayChatAccumulator
         relay_response = RelayChatAccumulator()
-        # The raw channels, not the callback-delivered text: cron, subagents and callback-less
-        # gateway turns register no stream callback, so nothing else sees a loop mid-stream.
+        # Raw channels ensure callback-less cron/subagent/gateway turns see loops mid-stream.
         content_watch, reasoning_watch = RunawayStreamWatch(), RunawayStreamWatch()
-        # Tool-call narration is provisional. A short exact echo (the Conduit incident was
-        # roughly one sentence repeated several times) must be cut before the normal 16K stop-path
-        # threshold, otherwise every copy reaches the mobile stream while the malformed call keeps
-        # the model in the same recovery strategy.
         tool_narration_watch = RunawayStreamWatch(min_chars=400)
-        tool_narration_runaway = False
-        # Own watch: the display takes one reasoning representation per chunk, but the plain
-        # field is persisted either way and need not mirror the details.
+        # Detail watch tracks the display's own reasoning representation.
         detail_watch = RunawayStreamWatch()
         runaway = None
-
         llamacpp = _streams_llamacpp(self.agent)
-
         def _open_stream(next_api_kwargs: dict[str, Any]):
             timeout = _httpx.Timeout(connect=conn_cap, read=read_timeout, write=base_timeout, pool=conn_cap)
             if llamacpp:
@@ -3111,9 +3102,7 @@ class _StreamingCall(StreamingWaitMonitor):
             delta_content = flatten_message_text(getattr(delta, "content", None), sep="")
             if delta_content:
                 content_parts.append(delta_content)
-                if tool_narration_watch.feed(delta_content):
-                    tool_narration_runaway = True
-                if tool_narration_runaway and tool_calls_acc:
+                if tool_narration_watch.feed_tool_call_narration(delta_content, tool_calls_acc):
                     runaway = "tool-call narration"
                     break
                 if content_watch.feed(delta_content):
