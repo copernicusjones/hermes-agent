@@ -90,7 +90,7 @@ class MissionSupervisor:
         for env_path in candidates:
             if env_path.exists():
                 try:
-                    for line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    for line in env_path.read_text(encoding="utf-8-sig", errors="ignore").splitlines():
                         if line.startswith("API_SERVER_KEY="):
                             return line.split("=", 1)[1].strip().strip('"')
                 except Exception:

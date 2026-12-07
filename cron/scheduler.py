@@ -2516,7 +2516,7 @@ def _cron_runtime_outcome(result=None, error=None):
         ("failed_rate_limit", r"\b(?:HTTP|error code:)\s*429\b"),
         ("timeout", r"cell timed out|session kernel was killed|inactivity timeout|TimeoutError"),
     ):
-        if any(re.search(pattern, value, re.I) for value in failures):
+        if any(re.search(pattern, value, re.IGNORECASE) for value in failures):
             return label
     return "degraded" if error or failures or result.get("failed") else "verified_ok"
 

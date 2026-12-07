@@ -195,6 +195,10 @@ jobs:
       - name: Check for unmapped contributor emails
         id: check-emails
         if: ${{ !cancelled() && (inputs.python || inputs.catalog) }}
+        env:
+          # Downstream production uses a protected branch other than main. Judge attribution
+          # against the exact PR base rather than a stale fork-default branch.
+          HERMES_BASE_REF: ${{ github.base_ref }}
         run: python3 scripts/ci/check_contributor_emails.py
 
       - name: Upload review status artifact (contributor check)

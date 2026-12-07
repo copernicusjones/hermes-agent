@@ -14,6 +14,7 @@ Exit codes: 0 = every email mapped (or no new commits), 1 = at least one unmappe
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import subprocess
 import sys
@@ -55,13 +56,19 @@ def _git(*args: str) -> subprocess.CompletedProcess[str]:
                           check=False)
 
 
-def new_author_emails() -> list[str] | int:
-    """Sorted unique author emails (``sort -u``) since the merge base with origin/main.
+def _base_ref() -> str:
+    """Return the exact review base supplied by CI, with an upstream-safe fallback."""
+    raw = (os.environ.get("HERMES_BASE_REF") or os.environ.get("GITHUB_BASE_REF") or "").strip()
+    if not raw:
+        return "origin/main"
+    if raw.startswith(("origin/", "refs/")) or re.fullmatch(r"[0-9a-fA-F]{40}", raw):
+        return raw
+    return f"origin/{raw}"
 
-    Returns git's exit code instead when there is no merge base: the step's ``bash -e`` stopped
-    there, before any review status.
-    """
-    merge_base = _git("merge-base", "origin/main", "HEAD")
+
+def new_author_emails() -> list[str] | int:
+    """Sorted unique author emails since the merge base with the review base."""
+    merge_base = _git("merge-base", _base_ref(), "HEAD")
     if merge_base.returncode:
         return merge_base.returncode
     log = _git("log", f"{merge_base.stdout.strip()}..HEAD", "--format=%ae", "--no-merges").stdout
