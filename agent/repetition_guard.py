@@ -202,3 +202,15 @@ class RunawayStreamWatch:
         """Remember a repeated narration echo until the corresponding call is assembled."""
         self.feed(text)
         return bool(tool_calls_active and self._runaway)
+
+
+def stream_runaway_reason(
+    text: str, content_watch: RunawayStreamWatch,
+    tool_narration_watch: RunawayStreamWatch, tool_calls_active: bool,
+) -> str | None:
+    """Return the bounded stream channel that detected runaway output, if any."""
+    if tool_narration_watch.feed_tool_call_narration(text, tool_calls_active):
+        return "tool-call narration"
+    if content_watch.feed(text):
+        return "content"
+    return None

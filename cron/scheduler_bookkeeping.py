@@ -50,6 +50,14 @@ def _classify_delivery_outcome(
     return "suppressed"
 
 
+def _apply_verification_status(mark_kwargs, delivery, verification_outcome, queued_delivery: bool) -> None:
+    """Keep delivery failure and postcondition failure distinct in stored run status."""
+    if delivery.delivery_error:
+        mark_kwargs["status"] = "delivery_failed"
+    elif delivery.success and verification_outcome and not verification_outcome.get("green", False) and not queued_delivery:
+        mark_kwargs["status"] = verification_outcome.get("status", "verification_failed")
+
+
 def finish_completed_run(d, fire_owner: Optional[str], execution_id: str, *, recovered=False) -> bool:
     """mark_job_run (owner-fenced) + execution ledger row for a run that reached delivery.
 
@@ -108,14 +116,7 @@ def finish_completed_run(d, fire_owner: Optional[str], execution_id: str, *, rec
                 d.verification_outcome = verification_outcome
             except Exception:
                 logger.exception("Failed to re-evaluate delivery postcondition for %s", job["id"])
-    if d.delivery_error:
-        # A transport error is an independently verified failure and must not be
-        # masked by an execution/postcondition classification.
-        mark_kwargs["status"] = "delivery_failed"
-    elif d.success and verification_outcome and not verification_outcome.get("green", False) and not queued_delivery:
-        # Keep process success separate from evidence status: the report may be
-        # delivered, but the job must never look green without passing checks.
-        mark_kwargs["status"] = verification_outcome.get("status", "verification_failed")
+    _apply_verification_status(mark_kwargs, d, verification_outcome, queued_delivery)
     # A run that removed its own record has nothing left to mark; the delivery above is its result.
     marked = scheduler.self_removal_delivery_allowed(job["id"]) or scheduler.mark_job_run(
         job["id"], d.success, d.error, **mark_kwargs)

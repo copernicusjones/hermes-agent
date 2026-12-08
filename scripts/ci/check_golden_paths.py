@@ -46,11 +46,7 @@ def _test_reference(root: Path, value: Any, label: str) -> None:
     _relative_file(root, value.split("::", 1)[0], label)
 
 
-def _validate_path(root: Path, item: Any, index: int) -> str:
-    label = f"paths[{index}]"
-    if not isinstance(item, dict):
-        raise RegistryError(f"{label} must be an object")
-
+def _validate_path_identity(root: Path, item: dict, label: str) -> tuple[str, str]:
     path_id = item.get("id")
     if not isinstance(path_id, str) or not path_id.strip():
         raise RegistryError(f"{label}.id must be a non-empty string")
@@ -61,6 +57,10 @@ def _validate_path(root: Path, item: Any, index: int) -> str:
 
     owner = item.get("owner")
     _relative_file(root, owner, f"{label}.owner")
+    return path_id, owner
+
+
+def _validate_path_references(root: Path, item: dict, label: str, owner: str) -> None:
     for field in ("owner_files", "entry_points", "tests"):
         values = item.get(field)
         if not isinstance(values, list) or not values:
@@ -73,6 +73,9 @@ def _validate_path(root: Path, item: Any, index: int) -> str:
                 _relative_file(root, value, reference)
     if owner not in item["owner_files"]:
         raise RegistryError(f"{label}.owner must be listed in owner_files")
+
+
+def _validate_path_states(item: dict, label: str) -> None:
     gaps = item.get("gaps")
     if not isinstance(gaps, list) or not gaps or any(
         not isinstance(gap, str) or not gap.strip() for gap in gaps
@@ -100,6 +103,8 @@ def _validate_path(root: Path, item: Any, index: int) -> str:
         if transition["from"] not in state_set or transition["to"] not in state_set:
             raise RegistryError(f"{transition_label} references an unknown state")
 
+
+def _validate_path_invariants(root: Path, item: dict, label: str) -> None:
     invariants = item.get("invariants")
     if not isinstance(invariants, list) or not invariants:
         raise RegistryError(f"{label}.invariants must be a non-empty list")
@@ -122,6 +127,8 @@ def _validate_path(root: Path, item: Any, index: int) -> str:
     if len(invariant_ids) != len(set(invariant_ids)):
         raise RegistryError(f"{label}.invariants ids must be unique")
 
+
+def _validate_path_fixtures(root: Path, item: dict, label: str, path_id: str) -> None:
     negative_fixture = item.get("negative_fixture")
     if path_id == "saint_conversation" or negative_fixture is not None:
         _relative_file(root, negative_fixture, f"{label}.negative_fixture")
@@ -131,6 +138,16 @@ def _validate_path(root: Path, item: Any, index: int) -> str:
     for fixture_index, fixture in enumerate(negative_fixtures):
         _relative_file(root, fixture, f"{label}.negative_fixtures[{fixture_index}]")
 
+
+def _validate_path(root: Path, item: Any, index: int) -> str:
+    label = f"paths[{index}]"
+    if not isinstance(item, dict):
+        raise RegistryError(f"{label} must be an object")
+    path_id, owner = _validate_path_identity(root, item, label)
+    _validate_path_references(root, item, label, owner)
+    _validate_path_states(item, label)
+    _validate_path_invariants(root, item, label)
+    _validate_path_fixtures(root, item, label, path_id)
     return path_id
 
 

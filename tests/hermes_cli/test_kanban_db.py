@@ -554,34 +554,19 @@ def test_respawn_guard_ignores_auth_words_in_crashed_worker_output(kanban_home):
 def test_infrastructure_spawn_refusal_never_charges_the_card(
     kanban_home, monkeypatch, all_assignees_spawnable,
 ):
-    """The host refusing to place a worker (managed gateway, user bus gone —
-    #114720) is not a card failure: through the REAL spawn boundary and the
-    real dispatcher accounting, ``consecutive_failures`` stays put, the breaker
-    never parks the card as a bare ``blocked``, the run is tagged
-    ``infrastructure`` and the guard spaces the retries. A control spawn
-    failure on the same card still counts."""
+    """A managed-gateway spawn refusal is infrastructure, not a card failure."""
     from tools import process_registry
 
     monkeypatch.setattr(process_registry, "_is_supervised_gateway_process", lambda: True)
-    # This unit test exercises the Linux systemd scope refusal branch. On Windows the
-    # production helper intentionally uses in-process mode, so model the Linux topology here
-    # instead of turning a platform difference into a false card failure.
     monkeypatch.setattr(process_registry, "_IS_LINUX", True)
     monkeypatch.setattr(process_registry.os, "getuid", lambda: 1000, raising=False)
     monkeypatch.setenv("INVOCATION_ID", "managed-gateway")
     monkeypatch.setattr(process_registry, "_systemd_run_user_scope_available", lambda: False)
     monkeypatch.setenv("HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS", "0")
-
-    with pytest.raises(process_registry.RestartSafeScopeUnavailable):
-        process_registry.restart_safe_gateway_child_argv(
-            ["hermes", "chat"], unit_suffix="kanban-probe", require_restart_safe_scope=True,
-            outlives_parent=True,
-        )
-
+    with pytest.raises(process_registry.RestartSafeScopeUnavailable): process_registry.restart_safe_gateway_child_argv(
+        ["hermes", "chat"], unit_suffix="kanban-probe", require_restart_safe_scope=True, outlives_parent=True)
     def spawn_via_real_boundary(task, workspace, board=None):
-            # Raises from the real process-registry probe; the dispatcher must classify this
-            # exact exception as infrastructure rather than charging the card.
-            kbd._restart_safe_worker_argv(task, ["hermes", "chat"])
+        kbd._restart_safe_worker_argv(task, ["hermes", "chat"])
 
     with kbc.connect() as conn:
         tid = kb.create_task(conn, title="bus is down", assignee="a")
@@ -1149,10 +1134,7 @@ class TestSharedBoardPaths:
                 captured["env"] = kwargs.get("env", {})
                 self.pid = 4242
 
-            def poll(self):
-                # Windows polls parked worker handles on later dispatch ticks.
-                return None
-
+            def poll(self): return None
         monkeypatch.setattr("subprocess.Popen", _FakePopen)
 
         task = kb.Task(
@@ -1668,9 +1650,7 @@ def test_default_spawn_pins_repo_root_on_module_worker_pythonpath(tmp_path, monk
             captured["env"] = kwargs.get("env", {})
             self.pid = 4242
 
-        def poll(self):
-            return None
-
+        def poll(self): return None
     monkeypatch.setattr("subprocess.Popen", _FakePopen)
 
     task = kb.Task(

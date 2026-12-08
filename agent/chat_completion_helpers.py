@@ -50,7 +50,7 @@ from agent.message_sanitization import (
 from agent.reasoning_summaries import (append_streamed_reasoning_detail, redact_reasoning_fields,
     separate_glued_reasoning_blocks, streamed_reasoning_detail_text)
 from agent.local_prompt_progress import prompt_progress, with_prompt_progress
-from agent.repetition_guard import RunawayStreamWatch, is_repetition_dominated
+from agent.repetition_guard import RunawayStreamWatch, is_repetition_dominated, stream_runaway_reason
 from agent.stream_single_writer import claim_stream_writer, stream_writer_is_current
 from tools.terminal_tool_lifecycle import is_persistent_env
 from utils import base_url_host_matches, base_url_hostname, env_float, env_int
@@ -3102,11 +3102,9 @@ class _StreamingCall(StreamingWaitMonitor):
             delta_content = flatten_message_text(getattr(delta, "content", None), sep="")
             if delta_content:
                 content_parts.append(delta_content)
-                if tool_narration_watch.feed_tool_call_narration(delta_content, tool_calls_acc):
-                    runaway = "tool-call narration"
-                    break
-                if content_watch.feed(delta_content):
-                    runaway = "content"
+                if runaway := stream_runaway_reason(
+                    delta_content, content_watch, tool_narration_watch, bool(tool_calls_acc)
+                ):
                     break
                 if tool_calls_acc:
                     self._route_suppressed_text(delta_content)

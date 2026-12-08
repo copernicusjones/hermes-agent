@@ -723,6 +723,19 @@ def append_toolguard_guidance(result: str, decision: ToolGuardrailDecision) -> s
     return (result or "") + f"\n\n[{label}: {decision.code}; count={decision.count}; {decision.message}]"
 
 
+def apply_blocked_call_guardrail(agent, tool_name: str, args, block_body: dict | None, error_type: str) -> None:
+    """Feed the one blocked bridge parse path into the normal turn guardrail."""
+    if block_body is None or error_type != "plugin_block":
+        return
+    decision = agent._tool_guardrails.observe_blocked_call(
+        tool_name, args, json.dumps(block_body, ensure_ascii=False), error_type=error_type,
+    )
+    if decision.action in {"warn", "halt"}:
+        block_body["error"] = append_toolguard_guidance(block_body.get("error", ""), decision)
+    if decision.should_halt:
+        agent._set_tool_guardrail_halt(decision)
+
+
 def _tool_failure_recovery_hint(tool_name: str, count: int) -> str:
     """Action-oriented guidance for recovering from repeated tool failures."""
     common = (

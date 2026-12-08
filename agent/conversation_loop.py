@@ -1592,6 +1592,11 @@ def _turn_without_loop(agent: Any, s: _LoopState, block_message: str) -> Optiona
     veto finalizes with no inference request (the block message closes the transcript pair);
     the opt-in codex app-server runtime runs the whole turn in its subprocess
     (agent/transports/codex_app_server_session.py)."""
+    if agent._tool_guardrail_halt_decision is not None:
+        decision = agent._tool_guardrail_halt_decision
+        s.final_response = agent._toolguard_controlled_halt_response(decision)
+        s._turn_exit_reason = "guardrail_halt"
+        return _finalize_from_state(agent, s)
     if block_message:
         s.final_response, s._turn_exit_reason = block_message, PRE_LLM_BLOCK_EXIT_REASON
         return _finalize_from_state(agent, s)
@@ -1715,14 +1720,6 @@ def _run_conversation_turn(
         max_compression_attempts=getattr(agent, "max_compression_attempts", 3),
         **{f.name: getattr(_ctx, f.name.lstrip("_")) for f in fields(_LoopState) if f.name in _CTX_FIELDS},
     )
-    # A Conduit recovery fork must not spend another provider request after the same malformed
-    # bridge payload already crossed the bounded threshold. Finalize the durable turn normally so
-    # the user sees a controlled stop and the transcript remains recoverable.
-    if agent._tool_guardrail_halt_decision is not None:
-        decision = agent._tool_guardrail_halt_decision
-        s.final_response = agent._toolguard_controlled_halt_response(decision)
-        s._turn_exit_reason = "guardrail_halt"
-        return _finalize_from_state(agent, s)
     if (early_result := _turn_without_loop(agent, s, _ctx.plugin_block_message)) is not None:
         return early_result
 
