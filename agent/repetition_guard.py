@@ -173,15 +173,19 @@ class RunawayStreamWatch:
     so the watch never holds more than two tail windows plus the latest delta.
     """
 
-    __slots__ = ("_chars", "_next_check", "_parts")
+    __slots__ = ("_chars", "_min_chars", "_next_check", "_parts", "_runaway")
 
-    def __init__(self) -> None:
+    def __init__(self, *, min_chars: int = STOP_PATH_MIN_CHARS) -> None:
         self._parts: list[str] = []
         self._chars = 0
-        self._next_check = STOP_PATH_MIN_CHARS
+        self._min_chars = max(1, int(min_chars))
+        self._next_check = self._min_chars
+        self._runaway = False
 
     def feed(self, text: str) -> bool:
         """Add one delta; True once the channel has become a runaway loop."""
+        if self._runaway:
+            return True
         if not text:
             return False
         self._parts.append(text)
@@ -191,4 +195,22 @@ class RunawayStreamWatch:
         self._next_check = self._chars + min(self._chars, _STREAM_TAIL_CHARS)
         tail = "".join(self._parts)[-_STREAM_TAIL_CHARS:]
         self._parts = [tail]
-        return is_runaway_repetition(tail)
+        self._runaway = is_runaway_repetition(tail)
+        return self._runaway
+
+    def feed_tool_call_narration(self, text: str, tool_calls_active: bool) -> bool:
+        """Remember a repeated narration echo until the corresponding call is assembled."""
+        self.feed(text)
+        return bool(tool_calls_active and self._runaway)
+
+
+def stream_runaway_reason(
+    text: str, content_watch: RunawayStreamWatch,
+    tool_narration_watch: RunawayStreamWatch, tool_calls_active: bool,
+) -> str | None:
+    """Return the bounded stream channel that detected runaway output, if any."""
+    if tool_narration_watch.feed_tool_call_narration(text, tool_calls_active):
+        return "tool-call narration"
+    if content_watch.feed(text):
+        return "content"
+    return None

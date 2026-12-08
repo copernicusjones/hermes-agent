@@ -50,7 +50,7 @@ from agent.message_sanitization import (
 from agent.reasoning_summaries import (append_streamed_reasoning_detail, redact_reasoning_fields,
     separate_glued_reasoning_blocks, streamed_reasoning_detail_text)
 from agent.local_prompt_progress import prompt_progress, with_prompt_progress
-from agent.repetition_guard import RunawayStreamWatch, is_repetition_dominated
+from agent.repetition_guard import RunawayStreamWatch, is_repetition_dominated, stream_runaway_reason
 from agent.stream_single_writer import claim_stream_writer, stream_writer_is_current
 from tools.terminal_tool_lifecycle import is_persistent_env
 from utils import base_url_host_matches, base_url_hostname, env_float, env_int
@@ -2980,16 +2980,13 @@ class _StreamingCall(StreamingWaitMonitor):
         self._writer_token = self._attempt_request_client = self._attempt_stream_response = None
         from agent.chat_completion_helpers_relay import RelayChatAccumulator
         relay_response = RelayChatAccumulator()
-        # The raw channels, not the callback-delivered text: cron, subagents and callback-less
-        # gateway turns register no stream callback, so nothing else sees a loop mid-stream.
+        # Raw channels ensure callback-less cron/subagent/gateway turns see loops mid-stream.
         content_watch, reasoning_watch = RunawayStreamWatch(), RunawayStreamWatch()
-        # Own watch: the display takes one reasoning representation per chunk, but the plain
-        # field is persisted either way and need not mirror the details.
+        tool_narration_watch = RunawayStreamWatch(min_chars=400)
+        # Detail watch tracks the display's own reasoning representation.
         detail_watch = RunawayStreamWatch()
         runaway = None
-
         llamacpp = _streams_llamacpp(self.agent)
-
         def _open_stream(next_api_kwargs: dict[str, Any]):
             timeout = _httpx.Timeout(connect=conn_cap, read=read_timeout, write=base_timeout, pool=conn_cap)
             if llamacpp:
@@ -3105,8 +3102,9 @@ class _StreamingCall(StreamingWaitMonitor):
             delta_content = flatten_message_text(getattr(delta, "content", None), sep="")
             if delta_content:
                 content_parts.append(delta_content)
-                if content_watch.feed(delta_content):
-                    runaway = "content"
+                if runaway := stream_runaway_reason(
+                    delta_content, content_watch, tool_narration_watch, bool(tool_calls_acc)
+                ):
                     break
                 if tool_calls_acc:
                     self._route_suppressed_text(delta_content)

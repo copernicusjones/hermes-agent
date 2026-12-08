@@ -58,7 +58,7 @@ def verify_job_postconditions(
             needle = str(condition.get("text") or "")
             if path and path.is_file() and needle:
                 try:
-                    passed = needle in path.read_text(encoding="utf-8")
+                    passed = needle in path.read_text(encoding="utf-8-sig")
                 except (OSError, UnicodeError):
                     passed = False
             detail = "durable output contains required literal"

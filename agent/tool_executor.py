@@ -53,6 +53,7 @@ from agent.tool_dispatch_helpers import (
     _NEVER_PARALLEL_TOOLS, _is_destructive_command, _append_subdir_hint_to_multimodal,
     _context_pruned_argument_paths, _plan_tool_batch_segments, make_tool_result_message,
 )
+from agent.tool_guardrails import apply_blocked_call_guardrail
 from session_rules.turns import _is_multimodal_tool_result, _multimodal_text_summary
 from tools.terminal_tool_lifecycle import get_active_env
 from tools.thread_context import propagate_context_to_thread
@@ -739,6 +740,8 @@ def _dispatch_authorized_once(
         guardrail_decision = agent._tool_guardrails.before_call(ref.name, ref.args)
         if guardrail_decision.allows_execution:
             guardrail_decision = None
+
+    apply_blocked_call_guardrail(agent, ref.name, ref.args, block_body, block_error_type)
 
     if block_body is not None or guardrail_decision is not None:
         _advance_start_order()

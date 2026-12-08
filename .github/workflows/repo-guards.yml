@@ -3,7 +3,7 @@ name: Repository guards
 # Every cheap repository check that ci.yaml starts right after `detect`, as ONE job on one runner.
 #
 # Each of these used to be its own job (most of them their own workflow file) on the same
-# blacksmith-4vcpu-ubuntu-2404 runner: a 2s checkout, 0-13s of work, and a full billed minute.
+# standard public ubuntu-latest runner: a short checkout and bounded guard lane.
 # They share the trigger (after detect), the OS and the architecture, so they now share the
 # checkout. What told them apart is kept per step: the lane gate in each step's `if:`, the
 # step name, and the review-status-* artifact the live PR comment reads.
@@ -65,10 +65,10 @@ permissions:
 jobs:
   guards:
     name: Repository guards
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a  # v1
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
         with:
           ref: ${{ inputs.commit }}
           # Full history: merge bases (history, contributors, prompt surface, lockfile diff,
@@ -105,6 +105,12 @@ jobs:
       - name: Reject text files stored with CRLF line endings
         if: ${{ !cancelled() }}
         run: python3 scripts/ci/check_line_endings.py
+
+      # The bounded Golden Path registry keeps critical owners, state transitions, invariants,
+      # and negative fixtures attached to the existing required-check gate.
+      - name: Validate Golden Path registry
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/check_golden_paths.py
 
       # `curl URL | tar` makes whatever the server returns part of the image, unverified (#126942).
       # Fetch to a file and sha256sum -c it first. Local: `python scripts/check --only dockerfile-downloads`.
@@ -189,6 +195,10 @@ jobs:
       - name: Check for unmapped contributor emails
         id: check-emails
         if: ${{ !cancelled() && (inputs.python || inputs.catalog) }}
+        env:
+          # Downstream production uses a protected branch other than main. Judge attribution
+          # against the exact PR base rather than a stale fork-default branch.
+          HERMES_BASE_REF: ${{ github.base_ref }}
         run: python3 scripts/ci/check_contributor_emails.py
 
       - name: Upload review status artifact (contributor check)

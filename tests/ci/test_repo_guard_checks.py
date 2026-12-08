@@ -186,6 +186,17 @@ def test_contributor_check_matches_a_mapping_whatever_case_the_commit_uses(repo,
     assert step.run(repo, "check_contributor_emails.py").returncode == 1
 
 
+def test_contributor_check_uses_the_pull_request_base_ref(repo, step):
+    historical = commit(repo, {"historical.txt": "1\n"}, author=("Old", "old@example.net"))
+    git(repo, "update-ref", "refs/remotes/origin/hermes-production", historical)
+    commit(repo, {"current.txt": "1\n"}, author=("New", "new@example.net"))
+
+    failed = step.run(repo, "check_contributor_emails.py", HERMES_BASE_REF="hermes-production")
+    assert failed.returncode == 1
+    assert "new@example.net" in failed.stdout
+    assert "old@example.net" not in failed.stdout
+
+
 def test_supply_chain_scan_flags_payload_lines_but_not_lockfiles(repo, step):
     base = git(repo, "rev-parse", "HEAD").strip()
     # Built from pieces: the scanner reads this PR's own added lines, so no line here may match it.

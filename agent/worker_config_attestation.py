@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from hermes_cli.config_backend import read_config_doc_readonly
+
 
 class WorkerConfigDriftError(RuntimeError):
     """Raised when a worker would start with an unsafe or stale route."""
@@ -26,7 +28,12 @@ def verify_and_log_worker_config(
 ) -> dict[str, Any]:
     """Emit a redacted route attestation and refuse known drift before execution."""
     path_obj = Path(config_path).resolve()
-    raw_bytes = path_obj.read_bytes()
+    # Route reads through the canonical config backend so managed/remote configuration follows
+    # the same policy as normal resolution instead of bypassing it with direct file I/O.
+    config_doc = read_config_doc_readonly(path_obj)
+    raw_bytes = json.dumps(
+        config_doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str,
+    ).encode("utf-8")
     cfg_hash = hashlib.sha256(raw_bytes).hexdigest()[:12]
     return _emit_and_enforce_worker_config(
         profile_name,
