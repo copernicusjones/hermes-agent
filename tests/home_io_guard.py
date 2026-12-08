@@ -106,8 +106,8 @@ class HomeIOGuard:
             # /proc/<pid>/fd/N is descriptor inspection (deleted-WAL holder scans stat the magic
             # link to compare inode identity); resolving it names whatever file that fd holds,
             # which is not I/O against the home.
-            if metadata and (
-                absolute == "/proc" or absolute.startswith("/proc" + os.sep)
+            if (
+                (metadata and (absolute == "/proc" or absolute.startswith("/proc" + os.sep)))
                 or (not destructive and absolute in _READONLY_INSTALL_METADATA)
             ):
                 return
