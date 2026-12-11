@@ -90,24 +90,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # One job: on 12 vCPU the whole lane takes ~3.4 min (two slices took ~2.5 min
-          # each, and every slice bills its own setup and rounded-up minute).
-          # 16 workers on 12 vCPU: with 12 the VM idles ~22% (files wait on child
-          # processes and sockets); 16 cut the test step 162 -> 139 s (median of 7 runs
-          # each), and 20 was no faster (3 runs).
+          # The active lane uses the standard macos-latest hosted image. Keep
+          # the marked test set intact, but size the subprocess pool to the
+          # standard image instead of the retired larger runner.
           - name: macOS-only tests
             runner: macos-latest
             marker: macos
-            workers: '16'
-          # 16 vCPU (16 workers, as on 32): the job takes ~4 min instead of ~3.2, still
-          # ~2 min ahead of the slowest required jobs, for half the price per minute.
-          # Not more workers than cores: these files spawn nested PowerShell trees, and
-          # CPU-count parallelism already starves cold child startup before the
-          # fixture's idle deadline.
+            workers: '4'
+          # The active lane uses the standard windows-latest hosted image.
+          # These tests spawn nested process trees, so matching the standard
+          # runner's capacity avoids timing failures caused by oversubscription.
           - name: Windows-only tests
             runner: windows-latest
             marker: windows
-            workers: '16'
+            workers: '4'
     steps:
       # Use the supported upstream checkout on every host. Seeding the macOS workspace
       # with a pack of a recent main commit first lets checkout fetch only the difference
@@ -349,15 +345,9 @@ jobs:
         uses: ./.github/actions/check-clean-worktree
 
   os-tests-win-arm64:
-    # One 16-core job (16 workers). Each of the two slices it replaced spent ~170 s
-    # of its ~330 s on checkout, native build deps and setup-pm, and GitHub bills
-    # every job's minutes rounded up: one job pays that setup, one runner queue and
-    # one rounding instead of two. Not 32 cores: the step is CPU-bound (32 workers on
-    # 16 cores doubled the summed file time), but at 32 cores
-    # test_install_ps1_pinned_git_extract.py alone (~115-130 s, one test) sets the
-    # step's length, so the job got ~90 s shorter for ~1.6x the price per run. Not 8
-    # cores: there test_failed_setup_never_runs_child_and_releases_handles
-    # (tests/hermes_cli/test_local_runtime_processes.py) failed in 2 of 7 runs.
+    # The active lane uses the standard windows-11-arm hosted image. Match the
+    # subprocess pool to that runner rather than retaining the retired larger
+    # runner's 16-worker assumption.
     # Separated from os-tests so pull requests outside ARM64 paths skip it while
     # push, dispatch, and release runs still execute it.
     name: Windows-only tests (arm64)
@@ -427,7 +417,7 @@ jobs:
             -m "platforms and not integration" \
             -v --tb=short
         env:
-          HERMES_TEST_WORKERS: '16'
+          HERMES_TEST_WORKERS: '4'
           OPENROUTER_API_KEY: ''
           OPENAI_API_KEY: ''
           NOUS_API_KEY: ''

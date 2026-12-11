@@ -37,11 +37,9 @@ concurrency:
 
 jobs:
   test:
-    # Six 16-core slices instead of one box: on one runner the suite is ~10 min of
-    # nearly fully packed work, and a single bigger runner (96-core) scaled ~1.8x for
-    # 3x the price because files contend for the shared machine. Separate machines
-    # scale linearly: six 16-core slices finish as fast as three 32-core ones (slowest
-    # job 338-378 s vs 365-397 s) for ~6% fewer billed vCPU-minutes.
+    # Six standard hosted slices keep the suite partitioned and isolated. The
+    # worker count below is sized for the active standard runner; it must not
+    # inherit the retired larger-runner assumptions.
     # run_tests_parallel.py partitions from the checkout alone, so every slice agrees
     # on the split without a planning job.
     name: Run tests (${{ matrix.slice }}/6)
@@ -119,7 +117,11 @@ jobs:
           HERMES_TEST_SLICE: ${{ matrix.slice }}/6
           HERMES_TEST_FORKSERVER: "1"
           HERMES_TEST_POOLED: "1"
-          HERMES_TEST_WORKERS: 24
+          # The active lane uses the standard ubuntu-latest hosted image, not
+          # the retired larger Blacksmith image. Keep the six-way partition
+          # and all assertions, but size each pooled runner to the standard
+          # image so child processes are not starved into timeouts.
+          HERMES_TEST_WORKERS: 4
           HERMES_TEST_FILE_TIMEOUT: 600
           # Ensure tests don't accidentally call real APIs
           OPENROUTER_API_KEY: ""
