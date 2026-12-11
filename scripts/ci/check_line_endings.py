@@ -7,9 +7,9 @@ One such blob then reads as modified in every fresh checkout (git renormalizes i
 out), and any CI step that demands a clean tree afterwards fails on every PR, whatever the PR
 touched. ``plugin-catalog/board-insights.yaml`` did exactly that to every catalog PR.
 
-The check reads git's own view of the index (``git ls-files --eol``): a path whose staged blob is
-``crlf`` or ``mixed`` fails, unless its attributes mark it ``-text`` (binary) or ask for CRLF
-(``eol=crlf``, e.g. ``*.ps1``, whose index copy is still LF but whose checkout is CRLF).
+The check reads the staged blobs in git's index: a text path containing CR bytes fails, unless its
+attributes mark it ``-text`` (binary) or ask for CRLF (``eol=crlf``, e.g. ``*.ps1``, whose index
+copy is still LF but whose checkout is CRLF).
 
     python scripts/ci/check_line_endings.py          # check the index
     python scripts/ci/check_line_endings.py --fix    # rewrite offenders with LF and stage them
@@ -20,12 +20,12 @@ Exit codes: 0 = clean (or fixed), 1 = offenders found, 2 = git error.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-_BAD_INDEX = {"i/crlf", "i/mixed"}
 
 
 def _changed_paths(root: Path, base: str) -> set[str] | None:
@@ -68,24 +68,36 @@ def offenders(root: Path, base: str | None = None) -> list[str]:
     changed = _changed_paths(root, base) if base else None
     if changed is not None and not changed:
         return []
-    cmd = ["git", "ls-files", "--eol", "-z"]
-    if changed is not None and len(changed) <= 500:
-        cmd.extend(["--", *(f":(literal){path}" for path in sorted(changed))])
-    proc = subprocess.run(cmd, cwd=root, capture_output=True,
+    # Search the index's blobs directly. `git ls-files --eol` can walk the entire snapshot
+    # checkout on Windows even with --cached, making this guard time out in pre-push snapshots.
+    cmd = ["git", "grep", "--cached", "-I", "-l", "-z", "-e", "\r", "--"]
+    env = {k: v for k, v in os.environ.items() if k != "GIT_WORK_TREE"} if "GIT_WORK_TREE" in os.environ else None
+    proc = subprocess.run(cmd, cwd=root, env=env, capture_output=True,
                           stdin=subprocess.DEVNULL, timeout=120, check=False)
-    if proc.returncode != 0:
+    if proc.returncode not in (0, 1):
         raise RuntimeError(proc.stderr.decode("utf-8", errors="replace").strip())
-    found = []
-    for record in proc.stdout.split(b"\0"):
-        if not record:
-            continue
-        info, _, path = record.decode("utf-8", errors="surrogateescape").partition("\t")
-        if changed is not None and path not in changed:
-            continue
-        index_eol, _worktree_eol, attr = (info.split() + ["", "", ""])[:3]
-        if index_eol in _BAD_INDEX and "-text" not in attr and "eol=crlf" not in attr:
-            found.append(path)
-    return found
+    candidates = [path for path in proc.stdout.split(b"\0") if path]
+    if changed is not None:
+        candidates = [path for path in candidates if os.fsdecode(path) in changed]
+    if not candidates:
+        return []
+    attrs = subprocess.run(
+        ["git", "check-attr", "--cached", "--stdin", "-z", "text", "eol"],
+        cwd=root, env=env, input=b"".join(path + b"\0" for path in candidates),
+        capture_output=True, timeout=120, check=False,
+    )
+    if attrs.returncode != 0:
+        raise RuntimeError(attrs.stderr.decode("utf-8", errors="replace").strip())
+    values = attrs.stdout.split(b"\0")
+    allowed: dict[bytes, set[bytes]] = {}
+    for i in range(0, len(values) - 2, 3):
+        path, attribute, value = values[i:i + 3]
+        allowed.setdefault(path, set()).add(attribute + b"=" + value)
+    return [
+        os.fsdecode(path) for path in candidates
+        if b"text=unset" not in allowed.get(path, set())
+        and b"eol=crlf" not in allowed.get(path, set())
+    ]
 
 
 def fix(root: Path, paths: list[str]) -> None:

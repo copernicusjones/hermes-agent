@@ -302,7 +302,16 @@ def _print_results(results: dict[str, tuple[int, str]]) -> None:
             print(f"\n=== {name} ({label}) ===\n{output.rstrip()}")
 
 
+def _configure_output_encoding() -> None:
+    """Keep Windows hook diagnostics printable when a check emits non-CP1252 text."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_output_encoding()
     parser = argparse.ArgumentParser(prog="scripts/check", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", help=f"comma list of: {', '.join(_CHECKS)}")

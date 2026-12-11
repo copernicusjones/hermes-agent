@@ -4596,6 +4596,7 @@ def _claim_host_gateway_role(force: bool = False) -> None:
     ``--force`` skips the question exactly as it does in the attach path.
     """
     from gateway import host_rendezvous as hr
+    from gateway.restart import GATEWAY_SERVICE_RESTART_EXIT_CODE
 
     # The host lock can be free after a standalone owner exits while a coexisting
     # multiplexer remains live. Its per-home channel still governs our opt-out.
@@ -4603,7 +4604,6 @@ def _claim_host_gateway_role(force: bool = False) -> None:
         from gateway.host_attach import REFUSE, standalone_attach_decision
         decision = standalone_attach_decision(get_hermes_home(), None)
         if decision is not None and decision.outcome == REFUSE:
-            from gateway.restart import GATEWAY_SERVICE_RESTART_EXIT_CODE
             print(decision.message)
             raise SystemExit(GATEWAY_SERVICE_RESTART_EXIT_CODE)
     try:
@@ -4619,15 +4619,15 @@ def _claim_host_gateway_role(force: bool = False) -> None:
             hr.cleanup_on_exit(hr.ROLE_GATEWAY)
             return
         if outcome is hr.HostLockOutcome.COULD_NOT_OPEN:
-            # NOT contention: a read-only/undeletable lock dir. Refusing here would take a working
-            # single-gateway host down over an unusable directory.
-            logger.warning(
-                "Host gateway lock could not be opened (%s); this gateway is not discoverable. "
-                "No second gateway is implied — the lock directory itself is unusable.", error)
-            return
+            logger.error(
+                "Host gateway lock could not be opened (%s); refusing to start without "
+                "provable ownership. The supervisor may retry when arbitration recovers.", error)
+            raise SystemExit(GATEWAY_SERVICE_RESTART_EXIT_CODE)
     except Exception:
-        logger.debug("host gateway rendezvous failed", exc_info=True)
-        return
+        # A failed ownership probe is unknown, never an implicit ownership grant.
+        logger.error("Host gateway ownership probe failed; refusing to start without provable ownership",
+                     exc_info=True)
+        raise SystemExit(GATEWAY_SERVICE_RESTART_EXIT_CODE)
     # Lost the lock. Reading the owner's record may fail (it is published a moment after the
     # claim); that changes WHO we can name, never the verdict -- we are the second gateway.
     owner = None
