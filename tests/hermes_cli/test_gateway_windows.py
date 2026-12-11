@@ -388,6 +388,11 @@ def test_gateway_vbs_script_is_console_less(monkeypatch):
     assert "gateway run" in content
     assert ", 0, True)" in content  # hidden window; waits, so the task sees the gateway's exit (#146976)
     assert content.rstrip().endswith("WScript.Quit code")
+    # Exit 75 is the retryable ownership-arbitration signal. The Task Scheduler
+    # wrapper must propagate it so RestartOnFailure can retry; only the
+    # explicitly handled fatal/config and owned-stop cases are normalized.
+    assert "If code = 75" not in content
+    assert "If code = 78 Then code = 0" in content
     for var in ("HERMES_HOME", "PYTHONIOENCODING", "HERMES_GATEWAY_DETACHED", "VIRTUAL_ENV", "PYTHONPATH"):
         assert var in content
     assert "--profile" in content and "work" in content

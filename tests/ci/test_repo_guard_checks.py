@@ -186,6 +186,21 @@ def test_contributor_check_matches_a_mapping_whatever_case_the_commit_uses(repo,
     assert step.run(repo, "check_contributor_emails.py").returncode == 1
 
 
+def test_contributor_check_uses_the_pull_request_base_for_downstream_branches(repo, step):
+    base = git(repo, "rev-parse", "HEAD").strip()
+    # A downstream PR must not re-audit unrelated commits that exist only on main.
+    commit(repo, {"main-only": "1\n"}, author=("Main-only", "main-only@example.net"))
+    git(repo, "update-ref", "refs/remotes/origin/downstream/base", base)
+    git(repo, "checkout", "-q", "--detach", base)
+    commit(repo, {"contributors/emails/pr@example.net": "pr\n"},
+           author=("PR author", "pr@example.net"))
+
+    passed = step.run(repo, "check_contributor_emails.py", GITHUB_EVENT_NAME="pull_request",
+                      GITHUB_BASE_REF="downstream/base")
+    assert passed.returncode == 0, passed.stdout
+    assert step.artifact("contributor-check") == []
+
+
 def test_supply_chain_scan_flags_payload_lines_but_not_lockfiles(repo, step):
     base = git(repo, "rev-parse", "HEAD").strip()
     # Built from pieces: the scanner reads this PR's own added lines, so no line here may match it.

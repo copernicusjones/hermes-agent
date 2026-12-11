@@ -14,6 +14,7 @@ Exit codes: 0 = every email mapped (or no new commits), 1 = at least one unmappe
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import subprocess
 import sys
@@ -55,13 +56,31 @@ def _git(*args: str) -> subprocess.CompletedProcess[str]:
                           check=False)
 
 
+def _comparison_ref() -> str:
+    """Return the actual PR base when running in a pull request, else origin/main.
+
+    Downstream production branches are intentionally not descendants of the upstream main
+    branch. Comparing them with origin/main makes this guard re-audit unrelated historical
+    commits and can block an otherwise attributable PR. The base ref is supplied by GitHub's
+    pull-request environment; if it is unavailable or cannot be resolved, retain the original
+    origin/main behavior so the guard fails closed rather than silently skipping attribution.
+    """
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        base_ref = os.environ.get("GITHUB_BASE_REF", "").strip()
+        if base_ref and _git("check-ref-format", "--branch", base_ref).returncode == 0:
+            candidate = f"origin/{base_ref}"
+            if _git("rev-parse", "--verify", f"{candidate}^{{commit}}").returncode == 0:
+                return candidate
+    return "origin/main"
+
+
 def new_author_emails() -> list[str] | int:
-    """Sorted unique author emails (``sort -u``) since the merge base with origin/main.
+    """Sorted unique author emails since the merge base with the actual comparison ref.
 
     Returns git's exit code instead when there is no merge base: the step's ``bash -e`` stopped
     there, before any review status.
     """
-    merge_base = _git("merge-base", "origin/main", "HEAD")
+    merge_base = _git("merge-base", _comparison_ref(), "HEAD")
     if merge_base.returncode:
         return merge_base.returncode
     log = _git("log", f"{merge_base.stdout.strip()}..HEAD", "--format=%ae", "--no-merges").stdout

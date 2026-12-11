@@ -64,13 +64,12 @@ def test_second_host_gateway_is_refused_with_75_naming_the_owner_and_the_migrate
 
 
 @pytest.mark.platforms("posix")  # flock-based contention setup
-def test_force_still_starts_a_second_gateway_and_an_unusable_lock_dir_is_not_a_refusal(
+def test_force_still_starts_a_second_gateway_but_an_unusable_lock_dir_fails_closed(
     host_lock_dir, monkeypatch,
 ):
-    """The two non-refusals: the operator's explicit escape hatch, and a lock dir we cannot open
-    (EROFS/EACCES is not evidence of a second gateway, and refusing there takes a healthy
-    single-gateway host down)."""
+    """Explicit force bypasses known contention, but unknown arbitration is never ownership."""
     from gateway import host_rendezvous as hr
+    from gateway.restart import GATEWAY_SERVICE_RESTART_EXIT_CODE
     from gateway.run import _claim_host_gateway_role
 
     hr.publish_record(hr.ROLE_GATEWAY, profiles=(), home=str(get_hermes_home()))
@@ -84,7 +83,45 @@ def test_force_still_starts_a_second_gateway_and_an_unusable_lock_dir_is_not_a_r
     monkeypatch.setattr(
         hr, "claim_host_lock",
         lambda role: (hr.HostLockOutcome.COULD_NOT_OPEN, OSError("read-only file system")))
-    _claim_host_gateway_role()  # no SystemExit
+    with pytest.raises(SystemExit) as exc:
+        _claim_host_gateway_role()
+    assert exc.value.code == GATEWAY_SERVICE_RESTART_EXIT_CODE
+
+
+def test_unusable_lock_is_retryable_and_clean_retry_can_recover(host_lock_dir, monkeypatch):
+    """Fail-closed arbitration must not leave a sticky state after the lock recovers."""
+    from gateway import host_rendezvous as hr
+    from gateway.restart import GATEWAY_SERVICE_RESTART_EXIT_CODE
+    from gateway.run import _claim_host_gateway_role
+
+    monkeypatch.setattr("gateway.host_attach.standalone_attach_decision", lambda *args: None)
+    monkeypatch.setattr(hr, "publish_record", lambda *args, **kwargs: None)
+    monkeypatch.setattr(hr, "cleanup_on_exit", lambda *args, **kwargs: None)
+    outcomes = iter([
+        (hr.HostLockOutcome.COULD_NOT_OPEN, OSError("access denied")),
+        (hr.HostLockOutcome.ACQUIRED, None),
+    ])
+    monkeypatch.setattr(hr, "claim_host_lock", lambda role: next(outcomes))
+
+    with pytest.raises(SystemExit) as exc:
+        _claim_host_gateway_role()
+    assert exc.value.code == GATEWAY_SERVICE_RESTART_EXIT_CODE
+
+    # The same process can recover once arbitration is usable; no sticky failure state remains.
+    _claim_host_gateway_role()
+
+
+def test_unexpected_ownership_probe_error_fails_closed(host_lock_dir, monkeypatch):
+    from gateway import host_rendezvous as hr
+    from gateway.restart import GATEWAY_SERVICE_RESTART_EXIT_CODE
+    from gateway.run import _claim_host_gateway_role
+
+    monkeypatch.setattr("gateway.host_attach.standalone_attach_decision", lambda *args: None)
+    monkeypatch.setattr(hr, "claim_host_lock", lambda role: (_ for _ in ()).throw(RuntimeError("probe")))
+
+    with pytest.raises(SystemExit) as exc:
+        _claim_host_gateway_role()
+    assert exc.value.code == GATEWAY_SERVICE_RESTART_EXIT_CODE
 
 
 @pytest.mark.platforms("posix")  # flock-based contention setup
